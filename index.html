@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Time Logger</title>
+
+  <!--
+    PERFORMANCE NOTE:
+    All CSS is inlined here (no external stylesheet request). This is the
+    single biggest win for perceived speed in an ADO work-item-tab iframe:
+    the browser paints the skeleton below INSTANTLY, before the SDK has even
+    finished its handshake with the host frame. By the time main.js finishes
+    its (tiny) parse+execute, the user already sees a populated-looking UI.
+  -->
+  <style>
+    :root {
+      --navy-900: #023262;
+      --blue-700: #0162b1;
+      --cyan-500: #01aacb;
+      --gold-500: #e8af3d;
+
+      --accent: var(--blue-700);
+      --accent-dark: var(--navy-900);
+      --success: var(--cyan-500);
+      --warn: var(--gold-500);
+      --danger: var(--navy-900);
+
+      --bg: #f4f9ff;
+      --bg-subtle: #e9f2fc;
+      --surface-glass: rgba(255, 255, 255, 0.78);
+      --surface-elevated: rgba(255, 255, 255, 0.92);
+      --border: rgba(1, 98, 177, 0.22);
+      --border-strong: rgba(2, 50, 98, 0.28);
+      --text: #082a4d;
+      --text-secondary: #2b5887;
+      --shadow-soft: 0 12px 28px rgba(2, 50, 98, 0.14);
+      --focus-ring: 0 0 0 3px rgba(1, 170, 203, 0.26);
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      font-family: "Manrope", "Aptos", "Segoe UI", sans-serif;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--bg);
+      overflow-x: hidden;
+    }
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(circle at 12% 8%, rgba(1, 170, 203, 0.22), transparent 46%),
+        radial-gradient(circle at 90% 0%, rgba(232, 175, 61, 0.2), transparent 42%),
+        linear-gradient(165deg, #eef7ff 0%, #deecfb 100%);
+      pointer-events: none;
+      z-index: -1;
+    }
+    #app {
+      padding: 14px 16px 16px;
+      min-height: 340px;
+      animation: fade-up 180ms ease-out;
+    }
+
+    @keyframes fade-up {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ---- Timer block ---- */
+    .timer-card {
+      display: flex; align-items: center; justify-content: space-between;
+      background: linear-gradient(140deg, rgba(1, 98, 177, 0.08), rgba(1, 170, 203, 0.16));
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-soft);
+      backdrop-filter: blur(6px);
+    }
+    .timer-display {
+      font-size: 33px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.8px;
+      color: var(--text);
+      line-height: 1;
+    }
+    .timer-display.idle { color: var(--text-secondary); }
+    .timer-status {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--text-secondary);
+      margin-top: 8px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.55);
+      border: 1px solid rgba(1, 98, 177, 0.18);
+      border-radius: 999px;
+      padding: 3px 9px;
+    }
+    .timer-status::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 0 2px rgba(1, 98, 177, 0.12);
+    }
+    .timer-status.idle::before {
+      background: var(--text-secondary);
+      opacity: 0.65;
+    }
+    .timer-status.running { color: var(--success); }
+    .timer-status.running::before {
+      box-shadow: 0 0 0 0 rgba(1, 170, 203, 0.48);
+      animation: pulse-running 1.4s ease-out infinite;
+    }
+    .timer-status.paused { color: var(--warn); }
+    .timer-status.paused::before { background: var(--warn); }
+
+    @keyframes pulse-running {
+      0% { box-shadow: 0 0 0 0 rgba(1, 170, 203, 0.5); }
+      80% { box-shadow: 0 0 0 8px rgba(1, 170, 203, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(1, 170, 203, 0); }
+    }
+
+    .btn-group { display: flex; gap: 8px; }
+    button {
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      border: none;
+      border-radius: 10px;
+      padding: 9px 15px;
+      cursor: pointer;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, color 0.16s ease, opacity 0.16s ease;
+      white-space: nowrap;
+    }
+    button:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring);
+    }
+    button:hover:not(:disabled) { transform: translateY(-1px); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-start {
+      background: linear-gradient(120deg, var(--blue-700), var(--cyan-500));
+      color: #ffffff;
+      box-shadow: 0 8px 16px rgba(1, 98, 177, 0.32);
+    }
+    .btn-start:hover:not(:disabled) { box-shadow: 0 10px 20px rgba(1, 98, 177, 0.42); }
+    .btn-pause {
+      background: linear-gradient(120deg, #d89610, var(--gold-500));
+      color: #3a2a08;
+      box-shadow: 0 8px 16px rgba(232, 175, 61, 0.35);
+    }
+    .btn-pause:hover:not(:disabled) { box-shadow: 0 10px 20px rgba(232, 175, 61, 0.42); }
+    .btn-stop {
+      background: linear-gradient(120deg, #022448, var(--navy-900));
+      color: #ffffff;
+      box-shadow: 0 8px 16px rgba(2, 50, 98, 0.32);
+    }
+    .btn-stop:hover:not(:disabled) { box-shadow: 0 10px 20px rgba(2, 50, 98, 0.42); }
+    .btn-secondary {
+      background: var(--surface-elevated);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 5px 12px rgba(2, 50, 98, 0.12);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: linear-gradient(120deg, rgba(1, 98, 177, 0.08), rgba(1, 170, 203, 0.16));
+    }
+    .btn-link {
+      background: transparent;
+      color: var(--accent);
+      padding: 4px 6px;
+      font-weight: 700;
+      border-radius: 8px;
+    }
+    .btn-link:hover {
+      text-decoration: none;
+      background: rgba(1, 98, 177, 0.12);
+    }
+    .btn-icon-danger {
+      background: transparent;
+      color: var(--danger);
+      padding: 4px 6px;
+      font-size: 14px;
+      border-radius: 8px;
+    }
+    .btn-icon-danger:hover { background: rgba(2, 50, 98, 0.12); }
+
+    /* ---- Manual log form ---- */
+    .manual-log {
+      display: flex; align-items: flex-end; gap: 8px;
+      background: var(--surface-glass);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow-soft);
+      backdrop-filter: blur(6px);
+    }
+    .field { display: flex; flex-direction: column; gap: 3px; }
+    .field label {
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .field input {
+      font-family: inherit;
+      font-size: 13px;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.8);
+      border: 1px solid rgba(1, 98, 177, 0.25);
+      border-radius: 10px;
+      padding: 7px 9px;
+      width: 64px;
+    }
+    .field input:focus {
+      outline: none;
+      border-color: var(--cyan-500);
+      box-shadow: var(--focus-ring);
+    }
+    .field.grow { flex: 1; min-width: 0; }
+    .field.grow input { width: 100%; }
+
+    /* ---- Section headers ---- */
+    .section-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .section-header.weekly-header { margin-top: 14px; }
+    .section-title {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+    .weekly-toggle {
+      font-size: 11px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      user-select: none;
+    }
+    .weekly-toggle input { accent-color: var(--blue-700); }
+    .weekly-summary {
+      font-size: 12px;
+      color: var(--text-secondary);
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.7);
+      border: 1px solid rgba(1, 98, 177, 0.2);
+      box-shadow: 0 6px 16px rgba(2, 50, 98, 0.1);
+    }
+    .weekly-report-header {
+      margin-top: 14px;
+      margin-bottom: 8px;
+    }
+    .weekly-report {
+      background: var(--surface-glass);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow-soft);
+      overflow: hidden;
+      backdrop-filter: blur(5px);
+    }
+    .weekly-report-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 12px;
+      background: linear-gradient(120deg, rgba(1, 98, 177, 0.1), rgba(1, 170, 203, 0.16));
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 700;
+      border-bottom: 1px solid rgba(1, 98, 177, 0.2);
+    }
+    .weekly-report-head,
+    .weekly-row {
+      display: grid;
+      grid-template-columns: 120px 90px 130px 85px minmax(120px, 1fr);
+      gap: 8px;
+      align-items: center;
+      padding: 8px 12px;
+    }
+    .weekly-report-head {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-secondary);
+      border-bottom: 1px solid rgba(1, 98, 177, 0.16);
+      background: rgba(255, 255, 255, 0.7);
+    }
+    .weekly-rows {
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .weekly-row {
+      font-size: 12px;
+      border-bottom: 1px solid rgba(1, 98, 177, 0.1);
+    }
+    .weekly-row:last-child { border-bottom: none; }
+    .weekly-row.active {
+      background: linear-gradient(110deg, rgba(1, 98, 177, 0.05), rgba(1, 170, 203, 0.1));
+    }
+    .weekly-day { font-weight: 700; color: var(--text); }
+    .weekly-total { font-weight: 800; color: var(--text); }
+    .weekly-breakdown,
+    .weekly-entries,
+    .weekly-notes { color: var(--text-secondary); }
+    .weekly-notes {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .total-pill {
+      font-size: 11px;
+      font-weight: 800;
+      background: linear-gradient(130deg, rgba(1, 98, 177, 0.14), rgba(1, 170, 203, 0.18));
+      color: var(--text);
+      border: 1px solid rgba(1, 98, 177, 0.2);
+      padding: 4px 9px;
+      border-radius: 999px;
+    }
+
+    /* ---- Logs list ---- */
+    .logs-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 170px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .log-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-elevated);
+      border: 1px solid rgba(1, 98, 177, 0.18);
+      font-size: 12px;
+      box-shadow: 0 5px 12px rgba(2, 50, 98, 0.1);
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    .log-row:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 8px 16px rgba(2, 50, 98, 0.16);
+    }
+    .log-row.pending { border-left: 4px solid var(--warn); }
+    .log-row.synced { border-left: 4px solid var(--success); }
+    .log-meta { color: var(--text-secondary); }
+    .log-main {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+    }
+    .log-duration {
+      font-weight: 800;
+      font-size: 12px;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .log-note {
+      color: var(--text-secondary);
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 340px;
+    }
+    .log-actions { display: flex; gap: 2px; }
+    .log-row-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .log-timeago {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      background: rgba(1, 98, 177, 0.08);
+      border-radius: 999px;
+      padding: 3px 8px;
+      border: 1px solid rgba(1, 98, 177, 0.16);
+      white-space: nowrap;
+    }
+
+    .log-row.is-new {
+      animation: log-enter 220ms ease-out both;
+      animation-delay: var(--enter-delay, 0ms);
+    }
+
+    @keyframes log-enter {
+      from { opacity: 0; transform: translateY(7px) scale(0.995); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .empty-state {
+      text-align: center; color: var(--text-secondary);
+      padding: 18px 0;
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.66);
+      border: 1px dashed rgba(1, 98, 177, 0.3);
+      border-radius: 10px;
+    }
+
+    /* ---- Skeleton shown before JS finishes mounting ---- */
+    .skeleton-line {
+      background: linear-gradient(90deg, rgba(1, 98, 177, 0.1) 25%, rgba(1, 170, 203, 0.25) 37%, rgba(1, 98, 177, 0.1) 63%);
+      background-size: 400% 100%;
+      animation: skeleton-shimmer 1.4s ease infinite;
+      border-radius: var(--radius);
+    }
+    @keyframes skeleton-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+
+    .sync-banner {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11px;
+      color: #8d640d;
+      margin-bottom: 8px;
+      background: rgba(232, 175, 61, 0.2);
+      border: 1px solid rgba(232, 175, 61, 0.48);
+      border-radius: 9px;
+      padding: 6px 9px;
+      font-weight: 700;
+    }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    .toast {
+      position: fixed; bottom: 10px; left: 16px; right: 16px;
+      background: linear-gradient(120deg, var(--navy-900), var(--blue-700));
+      color: #fff;
+      padding: 8px 12px; border-radius: var(--radius);
+      font-size: 12px; text-align: center;
+      opacity: 0; transform: translateY(8px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      pointer-events: none;
+      box-shadow: 0 10px 24px rgba(2, 50, 98, 0.4);
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 760px) {
+      #app { padding: 12px; }
+      .timer-card {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+      }
+      .timer-display { font-size: 30px; }
+      .btn-group {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .btn-group button { width: 100%; }
+      .manual-log {
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .field { flex: 1 1 calc(50% - 6px); }
+      .field.grow { flex: 1 1 100%; }
+      #btn-add-manual { width: 100%; }
+      .log-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+      }
+      .log-main {
+        width: 100%;
+      }
+      .log-note {
+        max-width: none;
+        white-space: normal;
+      }
+      .log-row-right {
+        width: 100%;
+        justify-content: space-between;
+      }
+      .weekly-report-head {
+        display: none;
+      }
+      .weekly-row {
+        grid-template-columns: 1fr 1fr;
+        grid-template-areas:
+          'day total'
+          'split entries'
+          'notes notes';
+        gap: 6px;
+      }
+      .weekly-day { grid-area: day; }
+      .weekly-total { grid-area: total; text-align: right; }
+      .weekly-breakdown { grid-area: split; }
+      .weekly-entries { grid-area: entries; text-align: right; }
+      .weekly-notes {
+        grid-area: notes;
+        white-space: normal;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!--
+    Static skeleton: renders the instant the HTML parses, with zero JS.
+    main.js replaces these nodes' content once the real state is ready
+    (which is near-instant too, since it reads localStorage synchronously
+    before touching the network).
+  -->
+  <div id="app">
+    <div class="timer-card">
+      <div>
+        <div class="timer-display idle" id="timer-display">00:00:00</div>
+        <div class="timer-status" id="timer-status">Loading…</div>
+      </div>
+      <div class="btn-group" id="timer-controls">
+        <div class="skeleton-line" style="width:160px;height:32px;"></div>
+      </div>
+    </div>
+    <div class="skeleton-line" style="width:100%;height:56px;margin-bottom:14px;"></div>
+    <div class="skeleton-line" style="width:100%;height:80px;"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

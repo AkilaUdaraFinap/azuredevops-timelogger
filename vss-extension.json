@@ -1,0 +1,51 @@
+{
+  "manifestVersion": 1,
+  "id": "fast-time-logger",
+  "publisher": "FintechnologyAsiaPacificLankaLtd",
+  "version": "1.0.0",
+  "name": "Fast Time Logger",
+  "description": "Ultra-fast time tracking for Azure DevOps work items. Start/stop/pause timers, log time manually, and sync automatically — built for instant load, not marketplace bloat.",
+  "public": true,
+  "categories": ["Azure Boards"],
+  "tags": ["time tracking", "timer", "work items", "productivity", "logging"],
+  "icons": {
+    "default": "img/extension-icon.png"
+  },
+  "branding": {
+    "color": "#0078D4",
+    "theme": "light"
+  },
+  "targets": [
+    {
+      "id": "Microsoft.VisualStudio.Services"
+    }
+  ],
+  "scopes": [
+    "vso.work_write"
+  ],
+  "contributions": [
+    {
+      "id": "fast-time-logger-tab",
+      "type": "ms.vss-work-web.work-item-form-tab",
+      "description": "Time Logger tab on the work item form",
+      "targets": [
+        "ms.vss-work-web.work-item-form"
+      ],
+      "properties": {
+        "name": "Time Logger",
+        "uri": "dist/index.html",
+        "height": 380
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "dist",
+      "addressable": true
+    },
+    {
+      "path": "img",
+      "addressable": true
+    }
+  ]
+}
