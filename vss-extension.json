@@ -8,6 +8,11 @@
   "public": true,
   "categories": ["Azure Boards"],
   "tags": ["time tracking", "timer", "work items", "productivity", "logging"],
+  "content": {
+    "details": {
+      "path": "overview.md"
+    }
+  },
   "icons": {
     "default": "img/extension-icon.png"
   },
@@ -45,6 +50,10 @@
     },
     {
       "path": "img",
+      "addressable": true
+    },
+    {
+      "path": "overview.md",
       "addressable": true
     }
   ]
